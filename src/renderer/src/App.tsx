@@ -1,26 +1,41 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { AppState } from '../../shared/types'
+import type { AppNotification, AppState, Match, TicketCheck } from '../../shared/types'
 import { api } from './api'
 import BlockMapPage from './pages/BlockMapPage'
 import Dashboard from './pages/Dashboard'
+import MatchesPage from './pages/MatchesPage'
 import SettingsPage from './pages/SettingsPage'
 
-type Page = 'dashboard' | 'blocks' | 'settings'
+export type Page = 'dashboard' | 'matches' | 'blocks' | 'settings'
+
+export interface AppData {
+  state: AppState
+  matches: Match[]
+  tickets: TicketCheck[]
+  notifications: AppNotification[]
+}
 
 const NAV: { id: Page; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
+  { id: 'matches', label: 'Matches' },
   { id: 'blocks', label: 'Block Map' },
   { id: 'settings', label: 'Preferences' }
 ]
 
 export default function App() {
   const [page, setPage] = useState<Page>('dashboard')
-  const [state, setState] = useState<AppState | null>(null)
+  const [data, setData] = useState<AppData | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const reload = useCallback(async () => {
     try {
-      setState(await api.getState())
+      const [state, matches, tickets, notifications] = await Promise.all([
+        api.getState(),
+        api.listMatches(),
+        api.listTickets(),
+        api.listNotifications()
+      ])
+      setData({ state, matches, tickets, notifications })
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -29,6 +44,7 @@ export default function App() {
 
   useEffect(() => {
     void reload()
+    return api.onDataChanged(() => void reload())
   }, [reload])
 
   return (
@@ -59,14 +75,16 @@ export default function App() {
       </aside>
       <main className="flex-1 overflow-y-auto px-8 py-6">
         {error && <div className="mb-4 rounded-md border border-gunner bg-gunner/10 px-4 py-3 text-sm">Something went wrong: {error}</div>}
-        {!state ? (
+        {!data ? (
           <div className="text-charcoal-400">Loading…</div>
         ) : page === 'dashboard' ? (
-          <Dashboard state={state} goTo={setPage} />
+          <Dashboard data={data} goTo={setPage} reload={reload} />
+        ) : page === 'matches' ? (
+          <MatchesPage data={data} reload={reload} />
         ) : page === 'blocks' ? (
-          <BlockMapPage state={state} reload={reload} />
+          <BlockMapPage state={data.state} reload={reload} />
         ) : (
-          <SettingsPage state={state} reload={reload} />
+          <SettingsPage state={data.state} reload={reload} />
         )}
       </main>
     </div>

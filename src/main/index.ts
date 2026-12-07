@@ -1,13 +1,15 @@
 // The background part of the app: owns the window, the database and the "open in browser" action.
 // COMPLIANCE: this file must never load, fetch or automate any Arsenal or eticketing page.
 // The only way the app reaches those sites is shell.openExternal(), which opens YOUR browser.
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, Notification, powerMonitor, shell } from 'electron'
 import { join } from 'node:path'
 import { ALLOWED_LINKS, type AllowedLinkKey } from '../shared/constants'
-import type { CategoryId, Preferences, Profile } from '../shared/types'
+import type { CategoryId, MatchInput, Preferences, Profile, SaleWindowInput, TicketInput } from '../shared/types'
 import { openDatabase, type AppDatabase, type BlockChange } from './db/database'
+import { reminderTick, submitTicket } from './services'
 
 let db: AppDatabase
+let mainWindow: BrowserWindow | null = null
 
 const CATEGORY_IDS: CategoryId[] = [
   'shortside_lower',
@@ -34,6 +36,8 @@ function createWindow(): void {
       sandbox: true
     }
   })
+  mainWindow = win
+  win.on('closed', () => (mainWindow = null))
   win.once('ready-to-show', () => win.show())
   // The app window never navigates away or opens pop-ups.
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -41,6 +45,37 @@ function createWindow(): void {
 
   if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   else win.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+const SALE_KINDS = ['Ballot', 'Ticket Exchange', 'General sale', 'Other']
+const isIso = (v: unknown): v is string => typeof v === 'string' && !Number.isNaN(Date.parse(v))
+const isId = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0
+
+/** Shows a desktop notification. Sound follows your preference. Clicking it brings the app forward. */
+async function notify(title: string, body: string): Promise<void> {
+  const { preferences } = await db.getState()
+  const n = new Notification({ title, body, silent: !preferences.soundOn })
+  n.on('click', () => {
+    if (!mainWindow) createWindow()
+    mainWindow?.show()
+    mainWindow?.focus()
+  })
+  n.show()
+  mainWindow?.webContents.send('data:changed')
+}
+
+function startReminderClock(): void {
+  const tick = () => void reminderTick(db, new Date(), (t, b) => void notify(t, b)).catch((e) => console.error('reminder tick failed', e))
+  tick()
+  setInterval(tick, 15_000)
+  powerMonitor.on('resume', tick)
+}
+
+function validMatch(m: MatchInput): boolean {
+  return (
+    isStr(m?.opponent, 80) && m.opponent.trim() !== '' && isStr(m.competition, 80) && isStr(m.venue, 80) && isIso(m.kickoffAt) &&
+    (m.budgetPence === null || (Number.isInteger(m.budgetPence) && m.budgetPence >= 0)) && isStr(m.notes, 2000)
+  )
 }
 
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean'
@@ -75,6 +110,43 @@ function registerHandlers(): void {
     return db.updateBlock(block, change)
   })
 
+  ipcMain.handle('matches:list', () => db.listMatches())
+  ipcMain.handle('match:save', (_e, m: MatchInput, id?: number) => {
+    if (!validMatch(m) || (id !== undefined && !isId(id))) throw new Error('Invalid match')
+    return db.saveMatch({ ...m, opponent: m.opponent.trim() }, id)
+  })
+  ipcMain.handle('match:delete', (_e, id: number) => {
+    if (!isId(id)) throw new Error('Invalid match')
+    return db.deleteMatch(id)
+  })
+  ipcMain.handle('saleWindow:add', (_e, w: SaleWindowInput) => {
+    const ok = isId(w?.matchId) && SALE_KINDS.includes(w.kind) && isIso(w.opensAt) && (w.closesAt === null || isIso(w.closesAt)) && isStr(w.sourceNote, 300)
+    if (!ok) throw new Error('Invalid sale window')
+    return db.addSaleWindow(w)
+  })
+  ipcMain.handle('saleWindow:delete', (_e, id: number) => {
+    if (!isId(id)) throw new Error('Invalid sale window')
+    return db.deleteSaleWindow(id)
+  })
+  ipcMain.handle('ticket:submit', (_e, t: TicketInput) => {
+    const ok = (t?.matchId === null || isId(t?.matchId)) && isStr(t.block, 10) && isStr(t.row, 10) && isStr(t.seat, 10) && isStr(t.price, 20) &&
+      Number.isInteger(t.quantity) && t.quantity >= 1 && t.quantity <= 20
+    if (!ok) throw new Error('Invalid ticket')
+    return submitTicket(db, t, (title, body) => void notify(title, body))
+  })
+  ipcMain.handle('tickets:list', () => db.listTickets())
+  ipcMain.handle('notifications:list', () => db.listNotifications())
+  ipcMain.handle('notifications:markRead', (_e, ids: number[]) => {
+    if (!Array.isArray(ids) || !ids.every(isId)) throw new Error('Invalid ids')
+    return db.markNotificationsRead(ids)
+  })
+  ipcMain.handle('notifications:test', () => notify('Test reminder', 'This is how reminders will look and sound.'))
+  ipcMain.handle('app:getOpenAtLogin', () => app.getLoginItemSettings().openAtLogin)
+  ipcMain.handle('app:setOpenAtLogin', (_e, on: boolean) => {
+    if (!isBool(on)) throw new Error('Invalid value')
+    app.setLoginItemSettings({ openAtLogin: on })
+  })
+
   ipcMain.handle('link:open', (_e, key: AllowedLinkKey) => {
     const url = ALLOWED_LINKS[key]
     if (!url) throw new Error('Link not allowed')
@@ -87,11 +159,13 @@ app.whenReady().then(async () => {
   await db.seedIfEmpty()
   registerHandlers()
   createWindow()
+  startReminderClock()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
+// On a Mac, closing the window keeps the app (and its reminder clock) running. Quit with Cmd+Q.
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })

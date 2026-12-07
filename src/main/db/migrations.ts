@@ -72,5 +72,14 @@ export const MIGRATIONS: string[] = [
     read INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   );
+  `,
+  /* v2: Phase 2 */ `
+  ALTER TABLE sale_windows RENAME COLUMN source_url TO source_note;
+  CREATE TABLE fired_reminders (
+    key TEXT PRIMARY KEY,
+    fired_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_ticket_checks_created ON ticket_checks(created_at);
+  CREATE INDEX idx_notifications_created ON notifications(created_at);
   `
 ]

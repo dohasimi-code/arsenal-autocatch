@@ -1,11 +1,25 @@
 // Opens the local SQLite file and gives the rest of the app simple, typed functions.
 // Uses SQLite built into Electron (node:sqlite), so there is no native module to compile.
 import { DatabaseSync } from 'node:sqlite'
-import { asc, eq } from 'drizzle-orm'
+import { asc, desc, eq, inArray } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/sqlite-proxy'
 import { DRAFT_BLOCK_MAP } from '../../shared/blockMapSeed'
 import { DEFAULT_CATEGORIES, DEFAULT_PREFERENCES, DEFAULT_PROFILE } from '../../shared/constants'
-import type { AppState, BlockEntry, Category, CategoryId, Preferences, Profile, Tier } from '../../shared/types'
+import type {
+  AppNotification,
+  AppState,
+  BlockEntry,
+  Category,
+  CategoryId,
+  Match,
+  MatchInput,
+  Preferences,
+  Profile,
+  SaleWindowInput,
+  SaleWindowKind,
+  TicketCheck,
+  Tier
+} from '../../shared/types'
 import { MIGRATIONS } from './migrations'
 import * as schema from './schema'
 
@@ -90,7 +104,129 @@ export function openDatabase(path: string) {
     await db.update(schema.blockMap).set(set).where(eq(schema.blockMap.block, block))
   }
 
-  return { seedIfEmpty, getState, saveProfile, savePreferences, setCategoryAccepted, updateBlock, close: () => raw.close() }
+  // ----- Matches and sale windows -----
+
+  async function listMatches(): Promise<Match[]> {
+    const ms = await db.select().from(schema.matches).orderBy(asc(schema.matches.kickoffAt))
+    const ws = await db.select().from(schema.saleWindows).orderBy(asc(schema.saleWindows.opensAt))
+    return ms.map((m) => ({
+      ...m,
+      saleWindows: ws
+        .filter((w) => w.matchId === m.id)
+        .map((w) => ({ ...w, kind: w.kind as SaleWindowKind, sourceNote: w.sourceNote ?? '' }))
+    }))
+  }
+
+  async function saveMatch(input: MatchInput, id?: number): Promise<number> {
+    if (id) {
+      await db.update(schema.matches).set(input).where(eq(schema.matches.id, id))
+      return id
+    }
+    const [row] = await db.insert(schema.matches).values(input).returning({ id: schema.matches.id })
+    return row.id
+  }
+
+  async function deleteMatch(id: number): Promise<void> {
+    await db.delete(schema.matches).where(eq(schema.matches.id, id))
+  }
+
+  async function addSaleWindow(input: SaleWindowInput): Promise<number> {
+    const [row] = await db.insert(schema.saleWindows).values(input).returning({ id: schema.saleWindows.id })
+    return row.id
+  }
+
+  async function deleteSaleWindow(id: number): Promise<void> {
+    await db.delete(schema.saleWindows).where(eq(schema.saleWindows.id, id))
+  }
+
+  // ----- Reminders -----
+
+  async function firedReminderKeys(): Promise<Set<string>> {
+    const rows = await db.select({ key: schema.firedReminders.key }).from(schema.firedReminders)
+    return new Set(rows.map((r) => r.key))
+  }
+
+  async function markRemindersFired(keys: string[]): Promise<void> {
+    if (keys.length === 0) return
+    await db.insert(schema.firedReminders).values(keys.map((key) => ({ key, firedAt: now() }))).onConflictDoNothing()
+  }
+
+  // ----- Ticket log -----
+
+  type TicketRecord = Omit<TicketCheck, 'id' | 'createdAt' | 'categoryName' | 'duplicate'> & {
+    categoryId: CategoryId | null
+    confidence: number
+    fingerprint: string
+    source: 'typed' | 'paste' | 'screenshot'
+  }
+
+  /** Saves a ticket check. If the same ticket was entered before, returns the earlier one marked duplicate. */
+  async function recordTicket(t: TicketRecord): Promise<TicketCheck> {
+    const [existing] = await db.select().from(schema.ticketChecks).where(eq(schema.ticketChecks.fingerprint, t.fingerprint))
+    if (existing) return { ...(await toTicket(existing)), duplicate: true }
+    const [row] = await db.insert(schema.ticketChecks).values({ ...t, createdAt: now() }).returning()
+    return toTicket(row)
+  }
+
+  async function listTickets(limit = 20): Promise<TicketCheck[]> {
+    const rows = await db.select().from(schema.ticketChecks).orderBy(desc(schema.ticketChecks.id)).limit(limit)
+    return Promise.all(rows.map(toTicket))
+  }
+
+  async function toTicket(r: typeof schema.ticketChecks.$inferSelect): Promise<TicketCheck> {
+    const cats = await db.select().from(schema.categories)
+    return {
+      id: r.id,
+      matchId: r.matchId,
+      block: r.block ?? '',
+      row: r.row ?? '',
+      seat: r.seat ?? '',
+      pricePence: r.pricePence,
+      quantity: r.quantity,
+      categoryName: cats.find((c) => c.id === r.categoryId)?.name ?? null,
+      status: r.status as TicketCheck['status'],
+      reason: r.reason,
+      createdAt: r.createdAt
+    }
+  }
+
+  // ----- Notification history -----
+
+  async function addNotification(n: { kind: 'reminder' | 'ticket'; title: string; body: string; ticketCheckId?: number; saleWindowId?: number }): Promise<void> {
+    await db.insert(schema.notifications).values({ ...n, read: false, createdAt: now() })
+  }
+
+  async function listNotifications(limit = 30): Promise<AppNotification[]> {
+    const rows = await db.select().from(schema.notifications).orderBy(desc(schema.notifications.id)).limit(limit)
+    return rows.map((r) => ({ id: r.id, kind: r.kind as AppNotification['kind'], title: r.title, body: r.body, read: r.read, createdAt: r.createdAt }))
+  }
+
+  async function markNotificationsRead(ids: number[]): Promise<void> {
+    if (ids.length === 0) return
+    await db.update(schema.notifications).set({ read: true }).where(inArray(schema.notifications.id, ids))
+  }
+
+  return {
+    seedIfEmpty,
+    getState,
+    saveProfile,
+    savePreferences,
+    setCategoryAccepted,
+    updateBlock,
+    listMatches,
+    saveMatch,
+    deleteMatch,
+    addSaleWindow,
+    deleteSaleWindow,
+    firedReminderKeys,
+    markRemindersFired,
+    recordTicket,
+    listTickets,
+    addNotification,
+    listNotifications,
+    markNotificationsRead,
+    close: () => raw.close()
+  }
 }
 
 function migrate(raw: DatabaseSync): void {

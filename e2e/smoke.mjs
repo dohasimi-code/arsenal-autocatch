@@ -28,6 +28,35 @@ await win.getByLabel('Block number').fill('B62')
 if (!(await win.getByText(/Club Level/).isVisible())) fail('club level not unknown')
 await win.screenshot({ path: join(shots, '2-dashboard-unknown.png') })
 
+// Save a ticket to the log (no match yet)
+await win.getByLabel('Block number').fill('17')
+await win.getByLabel('Price').fill('85')
+await win.getByLabel('Row').fill('20')
+await win.getByRole('button', { name: 'Save to log' }).click()
+await win.getByText('Saved: block 17').waitFor()
+
+// Matches: add a fixture and a sale date 2 days ahead
+await win.getByRole('button', { name: 'Matches', exact: true }).click()
+await win.getByRole('button', { name: '+ Add match' }).click()
+await win.getByLabel('Opponent').fill('Chelsea')
+const pad = (n) => String(n).padStart(2, '0')
+const local = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+await win.getByLabel('Kick-off').fill(local(new Date(Date.now() + 9 * 86400_000)))
+await win.getByLabel('Match budget').fill('120')
+await win.getByRole('button', { name: 'Save match' }).click()
+await win.getByText('Arsenal vs Chelsea').waitFor()
+await win.getByRole('button', { name: '+ Add sale date' }).click()
+await win.getByLabel('Opens').fill(local(new Date(Date.now() + 2 * 86400_000)))
+await win.getByLabel('Source').fill('Arsenal email')
+await win.getByRole('button', { name: 'Save sale date' }).click()
+await win.getByText('(Arsenal email)').waitFor()
+await win.screenshot({ path: join(shots, '5-matches.png') })
+
+await win.getByRole('button', { name: 'Dashboard', exact: true }).click()
+await win.getByText('Ticket Exchange · vs Chelsea').waitFor()
+if (!(await win.getByText('in 2 days').first().isVisible())) fail('sale window not on dashboard')
+await win.screenshot({ path: join(shots, '6-dashboard-phase2.png') })
+
 // Block map: assign corner 28 and verify it
 await win.getByRole('button', { name: 'Block Map', exact: true }).click()
 await win.getByLabel('Show').selectOption('all')

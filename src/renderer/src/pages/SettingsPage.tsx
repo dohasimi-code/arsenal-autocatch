@@ -9,6 +9,11 @@ export default function SettingsPage({ state, reload }: { state: AppState; reloa
   const [ref, setRef] = useState(state.profile.membershipReference)
   const [price, setPrice] = useState((state.preferences.maxPricePence / 100).toFixed(2))
   const [saved, setSaved] = useState<string | null>(null)
+  const [openAtLogin, setOpenAtLogin] = useState(false)
+
+  useEffect(() => {
+    void api.getOpenAtLogin().then(setOpenAtLogin)
+  }, [])
 
   useEffect(() => {
     if (!saved) return
@@ -55,6 +60,29 @@ export default function SettingsPage({ state, reload }: { state: AppState; reloa
           <Toggle label="Sound with alerts" checked={state.preferences.soundOn} onChange={(v) => void savePrefs({ soundOn: v })} />
         </div>
         <p className="mt-3 text-xs text-charcoal-400">Number of tickets: 1 (fixed). Rows: any row is accepted.</p>
+      </Card>
+
+      <Card title="Reminders">
+        <div className="divide-y divide-charcoal-700">
+          <Toggle
+            label="Open AutoCatch when I log in to my Mac (so reminders never miss)"
+            checked={openAtLogin}
+            onChange={async (v) => {
+              await api.setOpenAtLogin(v)
+              setOpenAtLogin(await api.getOpenAtLogin())
+              setSaved('Saved')
+            }}
+          />
+        </div>
+        <p className="mt-2 text-xs text-charcoal-400">
+          Reminders only work while the app is running. Closing the window keeps it running; Cmd+Q quits it.
+        </p>
+        <button onClick={() => void api.testNotification()} className="mt-3 rounded-md bg-charcoal-600 px-3 py-1.5 text-sm hover:bg-charcoal-400/40">
+          Send a test notification
+        </button>
+        <p className="mt-2 text-xs text-charcoal-400">
+          If nothing appears, allow notifications in System Settings → Notifications → Arsenal AutoCatch.
+        </p>
       </Card>
 
       <Card title="Accepted categories">

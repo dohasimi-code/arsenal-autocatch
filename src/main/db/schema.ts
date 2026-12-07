@@ -53,7 +53,7 @@ export const saleWindows = sqliteTable('sale_windows', {
   kind: text('kind').notNull(),
   opensAt: text('opens_at').notNull(),
   closesAt: text('closes_at'),
-  sourceUrl: text('source_url')
+  sourceNote: text('source_note').notNull().default('')
 })
 
 export const ticketChecks = sqliteTable('ticket_checks', {
@@ -82,4 +82,9 @@ export const notifications = sqliteTable('notifications', {
   body: text('body').notNull(),
   read: integer('read', { mode: 'boolean' }).notNull().default(false),
   createdAt: text('created_at').notNull()
+})
+
+export const firedReminders = sqliteTable('fired_reminders', {
+  key: text('key').primaryKey(),
+  firedAt: text('fired_at').notNull()
 })

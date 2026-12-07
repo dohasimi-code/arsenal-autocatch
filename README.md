@@ -18,7 +18,17 @@ no cart or checkout automation. You log in and buy yourself. An automatic test
 - **Preferences**: maximum price, tiers, the six categories on/off, sound, profile.
 - Everything is stored in one file on your Mac. No password or payment details, ever.
 
-Coming next: match calendar and sale-date reminders (Phase 2), paste and screenshot reading (Phase 3).
+## What Phase 2 adds
+
+- **Matches**: add fixtures (opponent, competition, stadium, kick-off, optional budget for that match, notes) and their **sale dates** (Ticket Exchange, ballot, general sale) as Arsenal publishes them.
+- **Reminders**: a desktop notification, with sound if you want it, **30 minutes before, 5 minutes before and when** each sale window opens. Each reminder fires once, even if you restart the app. If the Mac was asleep, you still get the most urgent one if it is less than 10 minutes late.
+- **Check a ticket** on the dashboard: block, price, row, seat and match. **Save to log** keeps a record; the same ticket is never saved or alerted twice. An eligible ticket gives an "ARSENAL TICKET MATCH" notification.
+- **Dashboard**: next sale windows with a countdown, upcoming fixtures, recent tickets, notification history.
+- **Preferences → Reminders**: open the app automatically when you log in, and a test notification button.
+
+Reminders only work while the app is running. Closing the window keeps it running; Cmd+Q quits it.
+
+Coming next: paste and screenshot reading (Phase 3).
 
 ## Install and run on your Mac (first time, about 10 minutes)
 
