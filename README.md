@@ -56,7 +56,7 @@ Open **Block Map**, click **Official seating plan ↗**, and go through the "Not
 
 ## Where your data lives
 
-`~/Library/Application Support/arsenal-autocatch/autocatch.db` (shown at the bottom of Preferences).
+`~/Library/Application Support/Arsenal AutoCatch/autocatch.db` (shown at the bottom of Preferences).
 To back up, copy that file.
 
 ## For developers
